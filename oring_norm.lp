@@ -3,8 +3,15 @@
 // ORing.
 require open Stdlib.List;
 require open Stdlib.Bool Stdlib.FOL
-             Stdlib.Eq Stdlib.Comp Stdlib.ORing;
+             Stdlib.Eq Stdlib.Comp Stdlib.ORing Stdlib.RingAbstraction;
 require Stdlib.Z as Z;
+require Stdlib.Quotient as Quo;
+require Stdlib.Prod as Pr;
+require Stdlib.Pos as Pos;
+require Stdlib.Real as Re;
+require Stdlib.RingZ as RingZ;
+require Stdlib.RingQ as RingQ;
+require Stdlib.RingR as RingR;
 
 /* Simplification of polynomial expressions in an ordered commutative ring
    (Stdlib.ORing), by reflection.
@@ -42,7 +49,7 @@ require Stdlib.Z as Z;
      2. the abstract model: monomials, normal forms, operations, evaluation,
         soundness
      3. the syntax of expressions, normalisation and its soundness
-     4. the builtins of the tactic oring
+     4. reification
 
    Examples, on the instance of ℤ (Stdlib.RingZ), are in
    Stdlib.oring_test.                                                    */
@@ -352,19 +359,6 @@ end;
    3. Expressions, normalisation and its soundness
    ------------------------------------------------------------------------ */
 
-inductive AbsZ : TYPE ≔
-| AbsAdd: AbsZ → AbsZ → AbsZ
-| AbsSub: AbsZ → AbsZ → AbsZ
-| AbsOpp: AbsZ → AbsZ
-| AbsMul: AbsZ → AbsZ → AbsZ
-| AbsVar: ℕ → AbsZ     // abstracted expression (variable)
-| AbsCst: Z.ℤ → AbsZ   // constant ofZ k
-| AbsZero: AbsZ          // zero of the ring
-| AbsOne: AbsZ;          // unit of the ring
-
-symbol absZ : Set;
-rule τ absZ ↪ AbsZ;
-
 // mul k e: normal form of k * e
 symbol mul : Z.ℤ → AbsZ → Poly;
 rule mul $k (AbsAdd $e1 $e2) ↪ addP (mul $k $e1) (mul $k $e2)
@@ -582,3 +576,40 @@ begin
   rewrite left norm_sound ρ (AbsSub e1 e2);
   refine pGt_sound ρ (norm (AbsSub e1 e2)) h
 end;
+
+/* ------------------------------------------------------------------------
+   4. Reification
+   ------------------------------------------------------------------------ */
+
+/* On the instances ℤ, ℚ and ℝ, the operations of ORing reduce to those of
+   the instance: the specialised versions, which recognise the latter, are
+   called. The other rules are for an arbitrary ring.
+
+   Q.rat is a defined symbol, unfolded by the matching: the rules for ℚ must
+   be on its definition (Z.int × Pos.pos) ⫽ (≅), with ≅ unfolded too. */
+
+sequential symbol env[R] [r: ORing R] : τ R → 𝕃 R → 𝕃 R;
+rule @env Z.int _ $e $E ↪ RingZ.env $e $E
+with @env ((Z.int Pr.× Pos.pos) Quo.⫽ (λ x y, (x Pr.₁) Z.* Z.Zpos (y Pr.₂) = (y Pr.₁) Z.* Z.Zpos (x Pr.₂))) _ $e $E ↪ RingQ.env $e $E
+with @env Re.real _ $e $E ↪ RingR.env $e $E
+with env (@+ $R $r $e1 $e2) $E ↪ env [$R] [$r] $e1 (env [$R] [$r] $e2 $E)
+with env (@- $R $r $e1 $e2) $E ↪ env [$R] [$r] $e1 (env [$R] [$r] $e2 $E)
+with env (@* $R $r $e1 $e2) $E ↪ env [$R] [$r] $e1 (env [$R] [$r] $e2 $E)
+with env (@— $R $r $e) $E ↪ env [$R] [$r] $e $E
+with env (@zero _ _) $E ↪ $E
+with env (@one _ _) $E ↪ $E
+with env (ofZ _) $E ↪ $E
+with env $x $E  ↪ add_env $x $E;
+
+sequential symbol ⇑ [R] [r: ORing R] : 𝕃 R → τ R → AbsZ;
+rule @⇑ Z.int _ $E $e ↪ RingZ.⇑ $E $e
+with @⇑ ((Z.int Pr.× Pos.pos) Quo.⫽ (λ x y, (x Pr.₁) Z.* Z.Zpos (y Pr.₂) = (y Pr.₁) Z.* Z.Zpos (x Pr.₂))) _ $E $e ↪ RingQ.⇑ $E $e
+with @⇑ Re.real _ $E $e ↪ RingR.⇑ $E $e
+with ⇑ $E (@+ $R $r $e1 $e2) ↪ AbsAdd (⇑ [$R] [$r] $E $e1) (⇑ [$R] [$r] $E $e2)
+with ⇑ $E (@- $R $r $e1 $e2) ↪ AbsSub (⇑ [$R] [$r] $E $e1) (⇑ [$R] [$r] $E $e2)
+with ⇑ $E (@* $R $r $e1 $e2) ↪ AbsMul (⇑ [$R] [$r] $E $e1) (⇑ [$R] [$r] $E $e2)
+with ⇑ $E (@— $R $r $e) ↪ AbsOpp (⇑ [$R] [$r] $E $e)
+with ⇑ _ (@zero _ _) ↪ AbsZero
+with ⇑ _ (@one _ _) ↪ AbsOne
+with ⇑ _ (ofZ $k) ↪ AbsCst $k
+with ⇑ $E $x ↪ AbsVar (get_idx $x $E);
