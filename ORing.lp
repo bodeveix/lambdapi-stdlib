@@ -227,7 +227,8 @@ opaque symbol simpl_inv_right [R : Set] [r : ORing R] (x y : τ R) :
   π ((x - y) + y = x) ≔
 begin
   assume R r x y;
-  rewrite -_def; rewrite +_assoc; rewrite +_com (— y) y; rewrite +_opp;
+  rewrite -_def x y; rewrite +_assoc x (— y) y; rewrite +_com (— y) y;
+  rewrite +_opp y;
   apply +_0
 end;
 
@@ -237,7 +238,7 @@ opaque symbol opp_unique [R : Set] [r : ORing R] (a b : τ R) :
 begin
   assume R r a b h;
   have e: π (b = (b + a) + — a)
-  { rewrite +_assoc; rewrite +_opp; symmetry; apply +_0 };
+  { rewrite +_assoc b a (— a); rewrite +_opp a; symmetry; apply +_0 };
   rewrite e; rewrite +_com b a; rewrite h; apply 0_+
 end;
 
@@ -246,7 +247,8 @@ opaque symbol +_idem [R : Set] [r : ORing R] (y : τ R) :
 begin
   assume R r y h;
   have h2: π ((y + y) + — y = y + — y) { rewrite h; reflexivity };
-  rewrite left +_opp y; rewrite left h2; rewrite +_assoc; rewrite +_opp;
+  rewrite left +_opp y; rewrite left h2; rewrite +_assoc y y (— y);
+  rewrite +_opp y;
   symmetry; apply +_0
 end;
 
@@ -262,7 +264,7 @@ opaque symbol *_0_l [R : Set] [r : ORing R] (x : τ R) : π (zero * x = zero) �
 begin
   assume R r x;
   refine +_idem (zero * x) _;
-  rewrite left *_distr_r; rewrite +_0; reflexivity
+  rewrite left *_distr_r zero zero x; rewrite +_0 zero; reflexivity
 end;
 
 opaque symbol *_0_r [R : Set] [r : ORing R] (x : τ R) : π (x * zero = zero) ≔
@@ -275,25 +277,25 @@ opaque symbol neg_mul_l [R : Set] [r : ORing R] (a b : τ R) :
 begin
   assume R r a b; symmetry;
   refine opp_unique (a * b) ((— a) * b) _;
-  rewrite left *_distr_r; rewrite +_opp; apply *_0_l b
+  rewrite left *_distr_r a (— a) b; rewrite +_opp a; apply *_0_l b
 end;
 
 opaque symbol neg_mul_r [R : Set] [r : ORing R] (a b : τ R) :
   π (— (a * b) = a * — b) ≔
 begin
   assume R r a b;
-  rewrite *_com a b; rewrite neg_mul_l; apply *_com (— b) a
+  rewrite *_com a b; rewrite neg_mul_l b a; apply *_com (— b) a
 end;
 
 opaque symbol *_one_l [R : Set] [r : ORing R] (x : τ R) : π (one * x = x) ≔
 begin
-  assume R r x; rewrite *_com; apply *_1 x
+  assume R r x; rewrite *_com one x; apply *_1 x
 end;
 
 opaque symbol *_mone_l [R : Set] [r : ORing R] (x : τ R) :
   π ((— one) * x = — x) ≔
 begin
-  assume R r x; rewrite left neg_mul_l; rewrite *_one_l; reflexivity
+  assume R r x; rewrite left neg_mul_l one x; rewrite *_one_l x; reflexivity
 end;
 
 // Subtraction and comparisons
