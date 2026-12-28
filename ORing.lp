@@ -204,7 +204,7 @@ rule @ofZ_< _ (@mk_ORing _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ $
 
 opaque symbol 0_+ [R : Set] [r : ORing R] (x : τ R) : π (zero + x = x) ≔
 begin
-  assume R r x; rewrite +_com; apply +_0
+  assume R r x; rewrite +_com zero x; apply +_0
 end;
 
 opaque symbol +_left_comm [R : Set] [r : ORing R] (a b c : τ R) :
