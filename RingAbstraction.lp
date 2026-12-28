@@ -15,7 +15,7 @@ symbol absZ : Set;
 rule τ absZ ↪ AbsZ;
 
 /* Environments, used by the reification functions env and ⇑ of Stdlib.RingZ,
-   Stdlib.RingQ, Stdlib.RingR and Stdlib.oring_norm: the list of the
+   Stdlib.RingQ, Stdlib.RingR and Stdlib.RingTactic: the list of the
    abstracted expressions, the i-th one being represented by AbsVar i. */
 
 // add_env x E: E with x added at the end, unless x already is in E

@@ -1,4 +1,4 @@
-// Stdlib.List must be opened before Stdlib.ORing (see Stdlib.oring_norm)
+// Stdlib.List must be opened before Stdlib.ORing (see Stdlib.RingTactic)
 require open Stdlib.List Stdlib.RingAbstraction;
 require open Stdlib.Prop Stdlib.Set Stdlib.Bool Stdlib.FOL
              Stdlib.Eq Stdlib.ORing;
@@ -28,7 +28,7 @@ assert (x y : τ Re.real) ⊢ x ≤ y ≡ Re.≤ x y;
 assert (x y : τ Re.real) ⊢ x < y ≡ Re.< x y;
 assert ⊢ @ofZ Re.real ℝ_ORing 3 ≡ Re.+ (Re.+ Re._1 Re._1) Re._1;
 
-/* Reification (the generic versions, in Stdlib.oring_norm, call these ones).
+/* Reification (the generic versions, in Stdlib.RingTactic, call these ones).
 
    The rules are on the operations of Stdlib.Real, to which those of ORing
    reduce on this instance. There is no rule for the subtraction, since

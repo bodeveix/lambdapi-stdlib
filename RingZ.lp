@@ -1,4 +1,4 @@
-// Stdlib.List must be opened before Stdlib.ORing (see Stdlib.oring_norm)
+// Stdlib.List must be opened before Stdlib.ORing (see Stdlib.RingTactic)
 require open Stdlib.List Stdlib.RingAbstraction;
 require open Stdlib.Prop Stdlib.Set Stdlib.Bool Stdlib.FOL
              Stdlib.Eq Stdlib.Comp Stdlib.ORing;
@@ -20,7 +20,7 @@ instance symbol ℤ_ORing : ORing Int.int ≔
     (λ a b, eq_refl (Int.+ a b)) (λ a b, eq_refl (Int.* a b))
     (λ k h, h) (λ k h, h);
 
-/* Reification (the generic versions, in Stdlib.oring_norm, call these ones).
+/* Reification (the generic versions, in Stdlib.RingTactic, call these ones).
 
    The rules are on the operations of Stdlib.Z, to which those of ORing
    reduce on this instance. There is no rule for the subtraction, since

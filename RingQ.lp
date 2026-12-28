@@ -1,4 +1,4 @@
-// Stdlib.List must be opened before Stdlib.ORing (see Stdlib.oring_norm)
+// Stdlib.List must be opened before Stdlib.ORing (see Stdlib.RingTactic)
 require open Stdlib.List Stdlib.RingAbstraction;
 require open Stdlib.Prop Stdlib.Set Stdlib.Bool Stdlib.FOL
              Stdlib.Eq Stdlib.Comp Stdlib.ORing;
@@ -38,7 +38,7 @@ assert ⊢ zero < half ≡ ⊤;
 // like ofZ 3 * half and abstract the results as unrelated variables.
 opaque half;
 
-/* Reification (the generic versions, in Stdlib.oring_norm, call these ones).
+/* Reification (the generic versions, in Stdlib.RingTactic, call these ones).
 
    The rules are on the operations of Stdlib.Q, to which those of ORing
    reduce on this instance. There is no rule for the subtraction, since

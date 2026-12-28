@@ -5,6 +5,7 @@ require open Stdlib.List;
 require open Stdlib.Bool Stdlib.FOL
              Stdlib.Eq Stdlib.Comp Stdlib.ORing Stdlib.RingAbstraction;
 require Stdlib.Z as Z;
+require Stdlib.Q as Q;
 require Stdlib.Quotient as Quo;
 require Stdlib.Prod as Pr;
 require Stdlib.Pos as Pos;
@@ -49,10 +50,7 @@ require Stdlib.RingR as RingR;
      2. the abstract model: monomials, normal forms, operations, evaluation,
         soundness
      3. the syntax of expressions, normalisation and its soundness
-     4. reification
-
-   Examples, on the instance of ℤ (Stdlib.RingZ), are in
-   Stdlib.oring_test.                                                    */
+     4. reification */
 
 /* ------------------------------------------------------------------------
    1. Boolean equality on ℤ, comparison on ℕ
@@ -613,3 +611,68 @@ with ⇑ _ (@zero _ _) ↪ AbsZero
 with ⇑ _ (@one _ _) ↪ AbsOne
 with ⇑ _ (ofZ $k) ↪ AbsCst $k
 with ⇑ $E $x ↪ AbsVar (get_idx $x $E);
+
+/* ------------------------------------------------------------------------
+   5. oring tactic
+   ------------------------------------------------------------------------ */
+
+require open Stdlib.Tactic;
+sequential symbol #oringProp : Prop → Tactic;
+
+symbol #ring_lt [R:Set] [r: ORing R] (g d: τ R): Tactic ≔
+  let E ≔ env [R] [r] (g - d) □ in
+  #apply [prop] (lia_lt [R] [r] E (⇑ E g) (⇑ E d)) & #apply ⊤ᵢ;
+
+symbol #ring_le [R:Set] [r: ORing R] (g d: τ R): Tactic ≔
+  let E ≔ env [R] [r] (g - d) □ in
+  #apply [prop] (lia_le [R] [r] E (⇑ E g) (⇑ E d)) & #apply ⊤ᵢ;
+
+symbol #ring_gt [R:Set] [r: ORing R] (g d: τ R): Tactic ≔
+  let E ≔ env [R] [r] (g - d) □ in
+  #apply [prop] (lia_gt [R] [r] E (⇑ E g) (⇑ E d)) & #apply ⊤ᵢ;
+
+symbol #ring_ge [R:Set] [r: ORing R] (g d: τ R): Tactic ≔
+  let E ≔ env [R] [r] (g - d) □ in
+  #apply [prop] (lia_ge [R] [r] E (⇑ E g) (⇑ E d)) & #apply ⊤ᵢ;
+
+symbol #ring_eq [R:Set] [r: ORing R] (g d: τ R): Tactic ≔
+  let E ≔ env [R] [r] (g - d) □ in
+  #apply [prop] (lia_eq [R] [r] E (⇑ E g) (⇑ E d)) & #apply ⊤ᵢ;
+
+// On ℝ, g < d unfolds to (d ≤ g) ⇒ ⊥, whose premise is counted by #apply as
+// an additional argument of lia_lt: it is introduced first.
+symbol #ring_lt_real (g d: τ Re.real): Tactic ≔
+  let E ≔ RingR.env (g Re.- d) □ in
+  #assume "h" [prop] [d Re.≤ g] (λ h,
+    #apply [prop] (@lia_lt Re.real RingR.ℝ_ORing E (RingR.⇑ E g) (RingR.⇑ E d))
+    & #apply [prop] ⊤ᵢ & #apply [prop] [d Re.≤ g] h);
+
+// needs unfolding definitions
+rule #oringProp (istrue (isLt ($g Z.≐ $d))) ↪ #ring_lt [Z.int] [RingZ.ℤ_ORing] $g $d
+with #oringProp (istrue (isLt ($g Q.≐ $d))) ↪ #ring_lt [Q.rat] [RingQ.ℚ_ORing] $g $d
+with #oringProp (($d Re.≤ $g) ⇒ ⊥) ↪ #ring_lt_real $g $d
+with #oringProp (@< $R $r $g $d) ↪ #ring_lt [$R] [$r] $g $d
+
+with #oringProp (istrue (isLe ($g Z.≐ $d))) ↪ #ring_le [Z.int] [RingZ.ℤ_ORing] $g $d
+with #oringProp (istrue (isLe ($g Q.≐ $d))) ↪ #ring_le [Q.rat] [RingQ.ℚ_ORing] $g $d
+with #oringProp ($g Re.≤ $d) ↪ #ring_le [Re.real] [RingR.ℝ_ORing] $g $d
+with #oringProp (@≤ $R $r $g $d) ↪ #ring_le [$R] [$r] $g $d
+
+with #oringProp (istrue (isGt ($g Z.≐ $d))) ↪ #ring_gt [Z.int] [RingZ.ℤ_ORing] $g $d
+with #oringProp (istrue (isGt ($g Q.≐ $d))) ↪ #ring_gt [Q.rat] [RingQ.ℚ_ORing] $g $d
+with #oringProp (($g Re.≤ $d) ⇒ ⊥) ↪ #ring_gt [Re.real] [RingR.ℝ_ORing] $g $d
+with #oringProp (@> $R $r $g $d) ↪ #ring_gt [$R] [$r] $g $d
+
+with #oringProp (istrue (isGe ($g Z.≐ $d))) ↪ #ring_ge [Z.int] [RingZ.ℤ_ORing] $g $d
+with #oringProp (istrue (isGe ($g Q.≐ $d))) ↪ #ring_ge [Q.rat] [RingQ.ℚ_ORing] $g $d
+with #oringProp ($d Re.≤ $g) ↪ #ring_ge [Re.real] [RingR.ℝ_ORing] $g $d
+with #oringProp (@≥ $R $r $g $d) ↪ #ring_ge [$R] [$r] $g $d
+
+with #oringProp (@= Z.int $g $d) ↪ #ring_eq [Z.int] [RingZ.ℤ_ORing] $g $d
+// Q.rat is a definition: its unfolded form must be matched
+with #oringProp (@= ((Z.int Pr.× Pos.pos) Quo.⫽ (λ x y, (x Pr.₁) Z.* Z.Zpos (y Pr.₂) = (y Pr.₁) Z.* Z.Zpos (x Pr.₂))) $g $d) ↪ #ring_eq [Q.rat] [RingQ.ℚ_ORing] $g $d
+with #oringProp (@= Re.real $g $d) ↪ #ring_eq [Re.real] [RingR.ℝ_ORing] $g $d;
+// No generic rule for =: the instance does not occur in @= $R $g $d. In an
+// arbitrary ring, use #ring_eq directly.
+
+symbol #oring ≔ #with_goal #oringProp;
