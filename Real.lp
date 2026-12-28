@@ -446,8 +446,8 @@ end;
 
 symbol of_int : Z.ℤ → ℝ;
 rule of_int Z.Z0 ↪ _0
-with of_int (Stdlib.Z.Zpos $p) ↪ of_pos $p
-with of_int (Stdlib.Z.Zneg $p) ↪ — (of_pos $p);
+with of_int (Z.Zpos $p) ↪ of_pos $p
+with of_int (Z.Zneg $p) ↪ — (of_pos $p);
 
 opaque symbol of_int_mul a b : π (of_int (a Z.* b) = of_int a * of_int b) ≔
 begin
