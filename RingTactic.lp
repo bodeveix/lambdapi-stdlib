@@ -455,7 +455,7 @@ begin
   rewrite left *_one_l (toR ρ e); rewrite left @ofZ_1 R r; refine h
 end;
 
-opaque symbol lia_eq [R : Set] [r : ORing R] (ρ : 𝕃 R) (e1 e2 : AbsZ) :
+opaque symbol ring_eq [R : Set] [r : ORing R] (ρ : 𝕃 R) (e1 e2 : AbsZ) :
   π (istrue (eqP (norm e1) (norm e2))) → π (toR ρ e1 = toR ρ e2) ≔
 begin
   assume R r ρ e1 e2 h;
@@ -535,7 +535,7 @@ begin
   { assume k m p ih h; refine pGtM_sound ρ m p k h }
 end;
 
-opaque symbol lia_le [R : Set] [r : ORing R] (ρ : 𝕃 R) (e1 e2 : AbsZ) :
+opaque symbol ring_le [R : Set] [r : ORing R] (ρ : 𝕃 R) (e1 e2 : AbsZ) :
   π (istrue (pGe (norm (AbsSub e2 e1)))) → π (toR ρ e1 ≤ toR ρ e2) ≔
 begin
   assume R r ρ e1 e2 h;
@@ -545,7 +545,7 @@ begin
   refine pGe_sound ρ (norm (AbsSub e2 e1)) h
 end;
 
-opaque symbol lia_lt [R : Set] [r : ORing R] (ρ : 𝕃 R) (e1 e2 : AbsZ) :
+opaque symbol ring_lt [R : Set] [r : ORing R] (ρ : 𝕃 R) (e1 e2 : AbsZ) :
   π (istrue (pGt (norm (AbsSub e2 e1)))) → π (toR ρ e1 < toR ρ e2) ≔
 begin
   assume R r ρ e1 e2 h;
@@ -555,7 +555,7 @@ begin
   refine pGt_sound ρ (norm (AbsSub e2 e1)) h
 end;
 
-opaque symbol lia_ge [R : Set] [r : ORing R] (ρ : 𝕃 R) (e1 e2 : AbsZ) :
+opaque symbol ring_ge [R : Set] [r : ORing R] (ρ : 𝕃 R) (e1 e2 : AbsZ) :
   π (istrue (pGe (norm (AbsSub e1 e2)))) → π (toR ρ e1 ≥ toR ρ e2) ≔
 begin
   assume R r ρ e1 e2 h;
@@ -565,7 +565,7 @@ begin
   refine pGe_sound ρ (norm (AbsSub e1 e2)) h
 end;
 
-opaque symbol lia_gt [R : Set] [r : ORing R] (ρ : 𝕃 R) (e1 e2 : AbsZ) :
+opaque symbol ring_gt [R : Set] [r : ORing R] (ρ : 𝕃 R) (e1 e2 : AbsZ) :
   π (istrue (pGt (norm (AbsSub e1 e2)))) → π (toR ρ e1 > toR ρ e2) ≔
 begin
   assume R r ρ e1 e2 h;
@@ -621,30 +621,30 @@ sequential symbol #oringProp : Prop → Tactic;
 
 symbol #ring_lt [R:Set] [r: ORing R] (g d: τ R): Tactic ≔
   let E ≔ env [R] [r] (g - d) □ in
-  #apply [prop] (lia_lt [R] [r] E (⇑ E g) (⇑ E d)) & #apply ⊤ᵢ;
+  #apply [prop] (ring_lt [R] [r] E (⇑ E g) (⇑ E d)) & #apply ⊤ᵢ;
 
 symbol #ring_le [R:Set] [r: ORing R] (g d: τ R): Tactic ≔
   let E ≔ env [R] [r] (g - d) □ in
-  #apply [prop] (lia_le [R] [r] E (⇑ E g) (⇑ E d)) & #apply ⊤ᵢ;
+  #apply [prop] (ring_le [R] [r] E (⇑ E g) (⇑ E d)) & #apply ⊤ᵢ;
 
 symbol #ring_gt [R:Set] [r: ORing R] (g d: τ R): Tactic ≔
   let E ≔ env [R] [r] (g - d) □ in
-  #apply [prop] (lia_gt [R] [r] E (⇑ E g) (⇑ E d)) & #apply ⊤ᵢ;
+  #apply [prop] (ring_gt [R] [r] E (⇑ E g) (⇑ E d)) & #apply ⊤ᵢ;
 
 symbol #ring_ge [R:Set] [r: ORing R] (g d: τ R): Tactic ≔
   let E ≔ env [R] [r] (g - d) □ in
-  #apply [prop] (lia_ge [R] [r] E (⇑ E g) (⇑ E d)) & #apply ⊤ᵢ;
+  #apply [prop] (ring_ge [R] [r] E (⇑ E g) (⇑ E d)) & #apply ⊤ᵢ;
 
 symbol #ring_eq [R:Set] [r: ORing R] (g d: τ R): Tactic ≔
   let E ≔ env [R] [r] (g - d) □ in
-  #apply [prop] (lia_eq [R] [r] E (⇑ E g) (⇑ E d)) & #apply ⊤ᵢ;
+  #apply [prop] (ring_eq [R] [r] E (⇑ E g) (⇑ E d)) & #apply ⊤ᵢ;
 
 // On ℝ, g < d unfolds to (d ≤ g) ⇒ ⊥, whose premise is counted by #apply as
-// an additional argument of lia_lt: it is introduced first.
+// an additional argument of ring_lt: it is introduced first.
 symbol #ring_lt_real (g d: τ Re.real): Tactic ≔
   let E ≔ RingR.env (g Re.- d) □ in
   #assume "h" [prop] [d Re.≤ g] (λ h,
-    #apply [prop] (@lia_lt Re.real RingR.ℝ_ORing E (RingR.⇑ E g) (RingR.⇑ E d))
+    #apply [prop] (@ring_lt Re.real RingR.ℝ_ORing E (RingR.⇑ E g) (RingR.⇑ E d))
     & #apply [prop] ⊤ᵢ & #apply [prop] [d Re.≤ g] h);
 
 // needs unfolding definitions
