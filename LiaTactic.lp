@@ -314,25 +314,33 @@ end;
    3. The solver
    ------------------------------------------------------------------------ */
 
-/* The solver works on lines, that is, normal forms p (meaning p ≤ 0) with
-   their certificates. The columns are the non-constant monomials. All the
-   lines are divided by the gcd of their coefficients.
+/* The constraints are represented by lines c + v ≤ 0, where c is the constant
+   and v the vector (list) of the coefficients of the non-constant monomials
+   occurring in the system, called columns. A line also contains its
+   certificate, and the set of the hypotheses it comes from, as a list of
+   booleans. The coefficients of a line have no common divisor.
 
      - lines without variables are removed, or give a contradiction;
-     - for two lines with the same variable part, the strongest one is kept;
-     - two opposite lines p ≤ 0 and -p ≤ 0 are an equality p = 0, used to
-       eliminate a variable of coefficient 1 or -1. If there is none, a
-       change of variables makes the coefficients decrease;
-     - when there is no equality anymore, a variable is eliminated by
-       combining the lines where it is positive with those where it is
-       negative.
+     - for two lines with the same vector, the strongest one is kept. The
+       lines are in a search tree;
+     - two opposite lines are an equality, used to eliminate a column of
+       coefficient 1 or -1. If there is none, a change of variables makes the
+       coefficients decrease;
+     - when there is no equality anymore, a column is eliminated by combining
+       the lines where it is positive with those where it is negative.
 
-   After a change of variables, the monomials of a line do not have their
-   original meaning anymore, but its certificate still is valid: the change
-   is unimodular, hence preserves the gcd, and does not modify constants. */
+   After k eliminations, a line coming from more than k+1 hypotheses is a
+   consequence of the other ones on the rationals (Kohler's criterion), and
+   is removed. As the rounding of such a line may nevertheless be useful, the
+   solver is called again without this criterion if it fails.
+
+   After a change of variables, the columns do not have their original meaning
+   anymore, but the certificates still are valid: the change is unimodular,
+   hence preserves the gcd, and does not modify constants. An eliminated
+   column is removed from the vectors. */
 
 inductive Line : TYPE ≔
-| ln : Poly → Cert → Line;
+| ln : ℤ → 𝕃 int → Cert → 𝕃 bool → Line;
 symbol line : Set;
 rule τ line ↪ Line;
 
@@ -340,202 +348,395 @@ inductive Res : TYPE ≔
 | found : Cert → Res
 | failed : Res;
 
-// Division by the gcd
-symbol simp : Line → Line;
-symbol simp1 : ℤ → Poly → Cert → Line;
-rule simp (ln $p $c) ↪ simp1 (gcdP (lin $p)) $p $c
-with simp1 Z0 $p $c ↪ ln $p $c
-with simp1 (Zneg _) $p $c ↪ ln $p $c
-with simp1 (Zpos H) $p $c ↪ ln $p $c
-with simp1 (Zpos (O $k)) $p $c ↪ ln (round (Zpos (O $k)) $p) (cRound $c)
-with simp1 (Zpos (I $k)) $p $c ↪ ln (round (Zpos (I $k)) $p) (cRound $c);
+// Vectors
+
+// k1 * v1 + k2 * v2
+symbol linV : ℤ → 𝕃 int → ℤ → 𝕃 int → 𝕃 int;
+rule linV _ □ _ _ ↪ □
+with linV _ (_ ⸬ _) _ □ ↪ □
+with linV $k1 ($a ⸬ $v) $k2 ($b ⸬ $w)
+  ↪ ($k1 * $a + $k2 * $b) ⸬ linV $k1 $v $k2 $w;
+
+symbol oppV : 𝕃 int → 𝕃 int;
+rule oppV □ ↪ □
+with oppV ($a ⸬ $v) ↪ — $a ⸬ oppV $v;
+
+symbol cmpV : 𝕃 int → 𝕃 int → Comp;
+symbol cmpV1 : Comp → 𝕃 int → 𝕃 int → Comp;
+rule cmpV □ _ ↪ Eq
+with cmpV (_ ⸬ _) □ ↪ Eq
+with cmpV ($a ⸬ $v) ($b ⸬ $w) ↪ cmpV1 ($a ≐ $b) $v $w
+with cmpV1 Eq $v $w ↪ cmpV $v $w
+with cmpV1 Lt _ _ ↪ Lt
+with cmpV1 Gt _ _ ↪ Gt;
+
+// gcdV v g: gcd of g ≥ 0 and of the coefficients of v
+symbol gcdV : 𝕃 int → ℤ → ℤ;
+symbol gcdV1 : ℤ → 𝕃 int → ℤ;
+rule gcdV □ $g ↪ $g
+with gcdV (Z0 ⸬ $v) $g ↪ gcdV $v $g
+with gcdV (Zpos $a ⸬ $v) $g ↪ gcdV1 (gcd (Zpos $a) $g) $v
+with gcdV (Zneg $a ⸬ $v) $g ↪ gcdV1 (gcd (Zpos $a) $g) $v
+with gcdV1 Z0 $v ↪ gcdV $v Z0
+with gcdV1 (Zneg _) $v ↪ gcdV $v Z0
+with gcdV1 (Zpos H) _ ↪ Zpos H
+with gcdV1 (Zpos (O $k)) $v ↪ gcdV $v (Zpos (O $k))
+with gcdV1 (Zpos (I $k)) $v ↪ gcdV $v (Zpos (I $k));
+
+symbol quoV : 𝕃 int → ℙ → 𝕃 int;
+rule quoV □ _ ↪ □
+with quoV ($a ⸬ $v) $k ↪ quo (zdiv $a $k) ⸬ quoV $v $k;
+
+// take v j, drop v j: the coefficient of index j, and the other ones
+symbol take : 𝕃 int → ℕ → ℤ ≔ nth Z0;
+symbol drop : 𝕃 int → ℕ → 𝕃 int;
+rule drop □ _ ↪ □
+with drop (_ ⸬ $v) _0 ↪ $v
+with drop ($a ⸬ $v) ($j +1) ↪ $a ⸬ drop $v $j;
+
+// Sets of hypotheses
+
+symbol union : 𝕃 bool → 𝕃 bool → 𝕃 bool;
+rule union □ $h ↪ $h
+with union ($a ⸬ $h) □ ↪ $a ⸬ $h
+with union (true ⸬ $h) (_ ⸬ $h') ↪ true ⸬ union $h $h'
+with union (false ⸬ $h) ($b ⸬ $h') ↪ $b ⸬ union $h $h';
+
+// Maximal number of hypotheses of a line
+inductive Limit : TYPE ≔
+| no_limit : Limit
+| limit : ℕ → Limit;
+
+symbol incr : Limit → Limit;
+rule incr no_limit ↪ no_limit
+with incr (limit $n) ↪ limit ($n +1);
+
+// Are there more hypotheses than the limit?
+symbol exceeds : Limit → 𝕃 bool → 𝔹;
+symbol exceeds1 : 𝕃 bool → ℕ → 𝔹;
+rule exceeds no_limit _ ↪ false
+with exceeds (limit $n) $h ↪ exceeds1 $h $n
+with exceeds1 □ _ ↪ false
+with exceeds1 (false ⸬ $h) $n ↪ exceeds1 $h $n
+with exceeds1 (true ⸬ _) _0 ↪ true
+with exceeds1 (true ⸬ $h) ($n +1) ↪ exceeds1 $h $n;
+
+// Lines
+
+// Division by the gcd, with the same rounding as roundP
+symbol simp : ℤ → 𝕃 int → Cert → 𝕃 bool → Line;
+symbol simp1 : ℤ → ℤ → 𝕃 int → Cert → 𝕃 bool → Line;
+symbol simp2 : ℙ → ℤ → 𝕃 int → Cert → 𝕃 bool → Line;
+rule simp $c $v $d $h ↪ simp1 (gcdV $v Z0) $c $v $d $h
+with simp1 Z0 $c $v $d $h ↪ ln $c $v $d $h
+with simp1 (Zneg _) $c $v $d $h ↪ ln $c $v $d $h
+with simp1 (Zpos H) $c $v $d $h ↪ ln $c $v $d $h
+with simp1 (Zpos (O $k)) $c $v $d $h ↪ simp2 (O $k) $c $v $d $h
+with simp1 (Zpos (I $k)) $c $v $d $h ↪ simp2 (I $k) $c $v $d $h
+with simp2 $k $c $v $d $h
+  ↪ ln (quo (zdiv ($c + Zneg H) $k) + Zpos H) (quoV $v $k) (cRound $d) $h;
 
 // k1 * l1 + k2 * l2
 symbol comb : ℙ → Line → ℙ → Line → Line;
-rule comb $k1 (ln $p1 $c1) $k2 (ln $p2 $c2)
-  ↪ simp (ln (addP (scale (Zpos $k1) $p1) (scale (Zpos $k2) $p2))
-             (cComb $k1 $c1 $k2 $c2));
+rule comb $k1 (ln $c1 $v1 $d1 $h1) $k2 (ln $c2 $v2 $d2 $h2)
+  ↪ simp (Zpos $k1 * $c1 + Zpos $k2 * $c2)
+         (linV (Zpos $k1) $v1 (Zpos $k2) $v2)
+         (cComb $k1 $d1 $k2 $d2) (union $h1 $h2);
 
-// Coefficient of the monomial m in p
-symbol coef : 𝕃 Nat.nat → Poly → ℤ;
-rule coef _ pnil ↪ Z0
-with coef $m (pcons $k $n $p) ↪ if (isEq (cmpM $m $n)) [int] $k (coef $m $p);
+// Search trees. The key of a node is a vector v whose first non-zero
+// coefficient is positive, and the node contains the strongest lines of
+// vectors v and -v
 
-symbol oppP (p : Poly) : Poly ≔ scale (Zneg H) p;
+inductive MLine : TYPE ≔
+| none : MLine
+| some : Line → MLine;
 
-// A number and a monomial
-inductive Mono : TYPE ≔
-| mn : ℤ → 𝕃 Nat.nat → Mono;
-symbol mono_ : Set;
-rule τ mono_ ↪ Mono;
+inductive Tree : TYPE ≔
+| leaf : Tree
+| node : Tree → 𝕃 int → MLine → MLine → Tree → Tree;
 
-// Non-constant term of p with the smallest absolute value
-symbol pivot : Poly → Mono;
-symbol pivot1 : ℤ → 𝕃 Nat.nat → Mono → Mono;
-rule pivot (pcons $a $m pnil) ↪ mn $a $m
-with pivot (pcons $a $m (pcons $b $n $p))
-  ↪ pivot1 $a $m (pivot (pcons $b $n $p))
-with pivot1 $a $m (mn $b $n)
-  ↪ if (isLe (abs $a ≐ abs $b)) [mono_] (mn $a $m) (mn $b $n);
+// find v b T: line of vector v (b = true) or -v (b = false)
+symbol find : 𝕃 int → 𝔹 → Tree → MLine;
+symbol find1 : Comp → 𝕃 int → 𝔹 → Tree → MLine → MLine → Tree → MLine;
+rule find _ _ leaf ↪ none
+with find $v $b (node $T1 $w $l1 $l2 $T2)
+  ↪ find1 (cmpV $v $w) $v $b $T1 $l1 $l2 $T2
+with find1 Lt $v $b $T _ _ _ ↪ find $v $b $T
+with find1 Gt $v $b _ _ _ $T ↪ find $v $b $T
+with find1 Eq _ true _ $l _ _ ↪ $l
+with find1 Eq _ false _ _ $l _ ↪ $l;
+
+symbol strongest : Line → MLine → MLine;
+symbol strongest1 : 𝔹 → Line → Line → MLine;
+rule strongest $l none ↪ some $l
+with strongest (ln $c $v $d $h) (some (ln $c' $v' $d' $h'))
+  ↪ strongest1 (isLe ($c ≐ $c')) (ln $c $v $d $h) (ln $c' $v' $d' $h')
+with strongest1 true _ $l ↪ some $l
+with strongest1 false $l _ ↪ some $l;
+
+symbol add : 𝕃 int → 𝔹 → Line → Tree → Tree;
+symbol add1 : Comp → 𝕃 int → 𝔹 → Line → Tree → 𝕃 int → MLine → MLine → Tree
+  → Tree;
+rule add $v true $l leaf ↪ node leaf $v (some $l) none leaf
+with add $v false $l leaf ↪ node leaf $v none (some $l) leaf
+with add $v $b $l (node $T1 $w $l1 $l2 $T2)
+  ↪ add1 (cmpV $v $w) $v $b $l $T1 $w $l1 $l2 $T2
+with add1 Lt $v $b $l $T1 $w $l1 $l2 $T2
+  ↪ node (add $v $b $l $T1) $w $l1 $l2 $T2
+with add1 Gt $v $b $l $T1 $w $l1 $l2 $T2
+  ↪ node $T1 $w $l1 $l2 (add $v $b $l $T2)
+with add1 Eq _ true $l $T1 $w $l1 $l2 $T2
+  ↪ node $T1 $w (strongest $l $l1) $l2 $T2
+with add1 Eq _ false $l $T1 $w $l1 $l2 $T2
+  ↪ node $T1 $w $l1 (strongest $l $l2) $T2;
+
+// lines of T, followed by L
+symbol flat : Tree → 𝕃 line → 𝕃 line;
+symbol flat1 : MLine → 𝕃 line → 𝕃 line;
+rule flat leaf $L ↪ $L
+with flat (node $T1 _ $l1 $l2 $T2) $L
+  ↪ flat $T1 (flat1 $l1 (flat1 $l2 (flat $T2 $L)))
+with flat1 none $L ↪ $L
+with flat1 (some $l) $L ↪ $l ⸬ $L;
+
+// Column of the smallest non-zero absolute value
+
+inductive Pivot : TYPE ≔
+| pv : ℤ → ℕ → Pivot      // coefficient and index
+| no_pivot : Pivot;
+
+symbol pivot : ℕ → 𝕃 int → Pivot;
+symbol pivot1 : ℤ → ℕ → Pivot → Pivot;
+symbol pivot2 : 𝔹 → ℤ → ℕ → ℤ → ℕ → Pivot;
+rule pivot _ □ ↪ no_pivot
+with pivot $i (Z0 ⸬ $v) ↪ pivot ($i +1) $v
+with pivot $i (Zpos $a ⸬ $v) ↪ pivot1 (Zpos $a) $i (pivot ($i +1) $v)
+with pivot $i (Zneg $a ⸬ $v) ↪ pivot1 (Zneg $a) $i (pivot ($i +1) $v)
+with pivot1 $a $i no_pivot ↪ pv $a $i
+with pivot1 $a $i (pv $b $j) ↪ pivot2 (isLe (abs $a ≐ abs $b)) $a $i $b $j
+with pivot2 true $a $i _ _ ↪ pv $a $i
+with pivot2 false _ _ $b $j ↪ pv $b $j;
 
 // ndiv b a: q such that |b - a * q| ≤ |a| / 2
 symbol ndiv : ℤ → ℤ → ℤ;
 rule ndiv $b (Zpos $k) ↪ quo (zdiv (double $b + Zpos $k) (O $k))
 with ndiv $b (Zneg $k) ↪ — (quo (zdiv (double $b + Zpos $k) (O $k)));
 
-// Sum of (ndiv b a) * n for the terms b * n of p with n ≠ m
-symbol ndivP : ℤ → 𝕃 Nat.nat → Poly → Poly;
-rule ndivP _ _ pnil ↪ pnil
-with ndivP $a $m (pcons $b $n $p)
-  ↪ if (isEq (cmpM $m $n)) [poly] (ndivP $a $m $p)
-       (consNZ (ndiv $b $a) $n (ndivP $a $m $p));
+// Vector of the ndiv b a, except 0 at the index j
+symbol ndivV : ℤ → ℕ → 𝕃 int → 𝕃 int;
+symbol ndivV1 : ℤ → 𝕃 int → 𝕃 int;
+rule ndivV _ _ □ ↪ □
+with ndivV $a _0 (_ ⸬ $v) ↪ Z0 ⸬ ndivV1 $a $v
+with ndivV $a ($j +1) ($b ⸬ $v) ↪ ndiv $b $a ⸬ ndivV $a $j $v
+with ndivV1 _ □ ↪ □
+with ndivV1 $a ($b ⸬ $v) ↪ ndiv $b $a ⸬ ndivV1 $a $v;
 
-// Change of variables: m is replaced by m - q
-symbol chg (m : 𝕃 Nat.nat) (q p : Poly) : Poly ≔ addP p (scale (— (coef m p)) q);
-symbol chgL : 𝕃 Nat.nat → Poly → 𝕃 line → 𝕃 line;
+// Change of variables: the column j is replaced by j - q
+symbol chg (j : ℕ) (q v : 𝕃 int) : 𝕃 int ≔ linV (Zpos H) v (— (take v j)) q;
+symbol chgL : ℕ → 𝕃 int → 𝕃 line → 𝕃 line;
 rule chgL _ _ □ ↪ □
-with chgL $m $q (ln $p $c ⸬ $L) ↪ ln (chg $m $q $p) $c ⸬ chgL $m $q $L;
+with chgL $j $q (ln $c $v $d $h ⸬ $L)
+  ↪ ln $c (chg $j $q $v) $d $h ⸬ chgL $j $q $L;
 
-// Elimination of m by the equality p = 0, where the coefficient of m is 1,
-// c1 and c2 being certificates of p ≤ 0 and -p ≤ 0
-symbol subst : 𝕃 Nat.nat → Poly → Cert → Cert → 𝕃 line → 𝕃 line;
-symbol subst1 : ℤ → Poly → Cert → Cert → Line → Line;
-rule subst _ _ _ _ □ ↪ □
-with subst $m $p $c1 $c2 (ln $q $c ⸬ $L)
-  ↪ subst1 (coef $m $q) $p $c1 $c2 (ln $q $c) ⸬ subst $m $p $c1 $c2 $L
-with subst1 Z0 _ _ _ $l ↪ $l
-with subst1 (Zneg $k) $p $c1 _ $l ↪ comb H $l $k (ln $p $c1)
-with subst1 (Zpos $k) $p _ $c2 $l ↪ comb H $l $k (ln (oppP $p) $c2);
+// Elimination of the column j by the equality e = 0, where its coefficient
+// is 1, l1 and l2 being the lines e ≤ 0 and -e ≤ 0 without this column
+symbol subst : ℕ → Line → Line → 𝕃 line → 𝕃 line;
+symbol subst1 : ℤ → Line → Line → Line → Line;
+rule subst _ _ _ □ ↪ □
+with subst $j $l1 $l2 (ln $c $v $d $h ⸬ $L)
+  ↪ subst1 (take $v $j) $l1 $l2 (ln $c (drop $v $j) $d $h)
+    ⸬ subst $j $l1 $l2 $L
+with subst1 Z0 _ _ $l ↪ $l
+with subst1 (Zneg $k) $l1 _ $l ↪ comb H $l $k $l1
+with subst1 (Zpos $k) _ $l2 $l ↪ comb H $l $k $l2;
 
-// Main loop. scan L L': the lines of L are added one by one to L', whose
-// lines have non-constant, distinct, non-opposite variable parts
-symbol run : 𝕃 line → Res;
-symbol scan : 𝕃 line → 𝕃 line → Res;
-symbol scan1 : Poly → Poly → Cert → 𝕃 line → 𝕃 line → Res;
-symbol scan_cst : ℤ → Cert → 𝕃 line → 𝕃 line → Res;
-// insert p c L1 L2 L: comparison of p with the lines of L1, L2 being the
-// lines already compared
-symbol insert : Poly → Cert → 𝕃 line → 𝕃 line → 𝕃 line → Res;
-symbol insert1 : 𝔹 → Poly → Cert → Poly → Cert → 𝕃 line → 𝕃 line → 𝕃 line → Res;
-symbol insert_same : 𝔹 → Poly → Cert → Poly → Cert → 𝕃 line → 𝕃 line → 𝕃 line → Res;
-symbol insert2 : 𝔹 → Poly → Cert → Poly → Cert → 𝕃 line → 𝕃 line → 𝕃 line → Res;
-symbol insert_opp : ℤ → Poly → Cert → Poly → Cert → 𝕃 line → 𝕃 line → 𝕃 line → Res;
-symbol elim : Poly → Cert → Cert → 𝕃 line → Res;
-symbol elim1 : Mono → Poly → Cert → Cert → 𝕃 line → Res;
-symbol elim2 : 𝕃 Nat.nat → Poly → Poly → Cert → Cert → 𝕃 line → Res;
-symbol fm : 𝕃 line → Res;
+// Main loop. scan n L T: the lines of L are added one by one to T
+symbol scan : Limit → 𝕃 line → Tree → Res;
+symbol scan1 : 𝕃 int → Line → Limit → 𝕃 line → Tree → Res;
+symbol scan_cst : ℤ → Cert → Limit → 𝕃 line → Tree → Res;
+// scan2 l' v b l n L T: l has the key v and the sign b, l' is the opposite
+// line of T if any
+symbol scan2 : MLine → 𝕃 int → 𝔹 → Line → Limit → 𝕃 line → Tree → Res;
+symbol scan3 : ℤ → 𝕃 int → 𝔹 → Line → Line → Limit → 𝕃 line → Tree → Res;
+symbol elim : Line → Line → Limit → 𝕃 line → Res;
+symbol elim1 : Pivot → Line → Line → Limit → 𝕃 line → Res;
+symbol elim2 : ℕ → 𝕃 int → Line → Line → Limit → 𝕃 line → Res;
+symbol fm : Limit → 𝕃 line → Res;
 
-rule run $L ↪ scan $L □
+rule scan $n □ $T ↪ fm $n (flat $T □)
+with scan $n (ln $c $v $d $h ⸬ $L) $T
+  ↪ scan1 $v (ln $c $v $d $h) $n $L $T
+// sign of the first non-zero coefficient
+with scan1 □ (ln $c _ $d _) $n $L $T ↪ scan_cst $c $d $n $L $T
+with scan1 (Z0 ⸬ $w) $l $n $L $T ↪ scan1 $w $l $n $L $T
+with scan1 (Zpos _ ⸬ _) (ln $c $v $d $h) $n $L $T
+  ↪ scan2 (find $v false $T) $v true (ln $c $v $d $h) $n $L $T
+with scan1 (Zneg _ ⸬ _) (ln $c $v $d $h) $n $L $T
+  ↪ scan2 (find (oppV $v) true $T) (oppV $v) false (ln $c $v $d $h) $n $L $T
+with scan_cst (Zpos _) $d _ _ _ ↪ found $d
+with scan_cst Z0 _ $n $L $T ↪ scan $n $L $T
+with scan_cst (Zneg _) _ $n $L $T ↪ scan $n $L $T
 
-with scan □ $L' ↪ fm $L'
-with scan (ln $p $c ⸬ $L) $L' ↪ scan1 (lin $p) $p $c $L $L'
-with scan1 pnil $p $c $L $L' ↪ scan_cst (cst $p) $c $L $L'
-with scan1 (pcons _ _ _) $p $c $L $L' ↪ insert $p $c $L' □ $L
-with scan_cst (Zpos _) $c _ _ ↪ found $c
-with scan_cst Z0 _ $L $L' ↪ scan $L $L'
-with scan_cst (Zneg _) _ $L $L' ↪ scan $L $L'
+with scan2 none $v $b $l $n $L $T ↪ scan $n $L (add $v $b $l $T)
+with scan2 (some (ln $c' $v' $d' $h')) $w $b (ln $c $v $d $h) $n $L $T
+  ↪ scan3 ($c + $c') $w $b (ln $c $v $d $h) (ln $c' $v' $d' $h') $n $L $T
+with scan3 (Zpos _) _ _ (ln _ _ $d _) (ln _ _ $d' _) _ _ _
+  ↪ found (cComb H $d H $d')
+with scan3 (Zneg _) $v $b $l _ $n $L $T ↪ scan $n $L (add $v $b $l $T)
+with scan3 Z0 _ _ $l $l' $n $L $T ↪ elim $l $l' $n (flat $T $L)
 
-with insert $p $c □ $L2 $L ↪ scan $L (ln $p $c ⸬ $L2)
-with insert $p $c (ln $p' $c' ⸬ $L1) $L2 $L
-  ↪ insert1 (eqP (lin $p) (lin $p')) $p $c $p' $c' $L1 $L2 $L
-with insert1 true $p $c $p' $c' $L1 $L2 $L
-  ↪ insert_same (isLe (cst $p ≐ cst $p')) $p $c $p' $c' $L1 $L2 $L
-with insert_same true _ _ $p' $c' $L1 $L2 $L
-  ↪ scan $L (ln $p' $c' ⸬ ($L1 ++ $L2))
-with insert_same false $p $c _ _ $L1 $L2 $L ↪ insert $p $c $L1 $L2 $L
-with insert1 false $p $c $p' $c' $L1 $L2 $L
-  ↪ insert2 (eqP (lin $p) (oppP (lin $p'))) $p $c $p' $c' $L1 $L2 $L
-with insert2 false $p $c $p' $c' $L1 $L2 $L
-  ↪ insert $p $c $L1 (ln $p' $c' ⸬ $L2) $L
-with insert2 true $p $c $p' $c' $L1 $L2 $L
-  ↪ insert_opp (cst $p + cst $p') $p $c $p' $c' $L1 $L2 $L
-with insert_opp (Zpos _) _ $c _ $c' _ _ _ ↪ found (cComb H $c H $c')
-with insert_opp (Zneg _) $p $c $p' $c' $L1 $L2 $L
-  ↪ insert $p $c $L1 (ln $p' $c' ⸬ $L2) $L
-with insert_opp Z0 $p $c _ $c' $L1 $L2 $L
-  ↪ elim $p $c $c' ($L ++ ($L1 ++ $L2))
-
-// Equality p = 0
-with elim $p $c1 $c2 $L ↪ elim1 (pivot (lin $p)) $p $c1 $c2 $L
-with elim1 (mn (Zpos H) $m) $p $c1 $c2 $L ↪ run (subst $m $p $c1 $c2 $L)
-with elim1 (mn (Zneg H) $m) $p $c1 $c2 $L
-  ↪ run (subst $m (oppP $p) $c2 $c1 $L)
-with elim1 (mn (Zpos (O $a)) $m) $p $c1 $c2 $L
-  ↪ elim2 $m (ndivP (Zpos (O $a)) $m (lin $p)) $p $c1 $c2 $L
-with elim1 (mn (Zpos (I $a)) $m) $p $c1 $c2 $L
-  ↪ elim2 $m (ndivP (Zpos (I $a)) $m (lin $p)) $p $c1 $c2 $L
-with elim1 (mn (Zneg (O $a)) $m) $p $c1 $c2 $L
-  ↪ elim2 $m (ndivP (Zneg (O $a)) $m (lin $p)) $p $c1 $c2 $L
-with elim1 (mn (Zneg (I $a)) $m) $p $c1 $c2 $L
-  ↪ elim2 $m (ndivP (Zneg (I $a)) $m (lin $p)) $p $c1 $c2 $L
-with elim2 $m $q $p $c1 $c2 $L ↪ elim (chg $m $q $p) $c1 $c2 (chgL $m $q $L);
+// Equality given by the opposite lines l1 and l2
+with elim (ln $c $v $d $h) $l2 $n $L
+  ↪ elim1 (pivot _0 $v) (ln $c $v $d $h) $l2 $n $L
+with elim1 no_pivot _ _ $n $L ↪ scan $n $L leaf
+with elim1 (pv (Zpos H) $j) (ln $c1 $v1 $d1 $h1) (ln $c2 $v2 $d2 $h2) $n $L
+  ↪ scan (incr $n) (subst $j (ln $c1 (drop $v1 $j) $d1 $h1)
+                             (ln $c2 (drop $v2 $j) $d2 $h2) $L) leaf
+with elim1 (pv (Zneg H) $j) (ln $c1 $v1 $d1 $h1) (ln $c2 $v2 $d2 $h2) $n $L
+  ↪ scan (incr $n) (subst $j (ln $c2 (drop $v2 $j) $d2 $h2)
+                             (ln $c1 (drop $v1 $j) $d1 $h1) $L) leaf
+with elim1 (pv (Zpos (O $a)) $j) (ln $c $v $d $h) $l2 $n $L
+  ↪ elim2 $j (ndivV (Zpos (O $a)) $j $v) (ln $c $v $d $h) $l2 $n $L
+with elim1 (pv (Zpos (I $a)) $j) (ln $c $v $d $h) $l2 $n $L
+  ↪ elim2 $j (ndivV (Zpos (I $a)) $j $v) (ln $c $v $d $h) $l2 $n $L
+with elim1 (pv (Zneg (O $a)) $j) (ln $c $v $d $h) $l2 $n $L
+  ↪ elim2 $j (ndivV (Zneg (O $a)) $j $v) (ln $c $v $d $h) $l2 $n $L
+with elim1 (pv (Zneg (I $a)) $j) (ln $c $v $d $h) $l2 $n $L
+  ↪ elim2 $j (ndivV (Zneg (I $a)) $j $v) (ln $c $v $d $h) $l2 $n $L
+with elim2 $j $q (ln $c1 $v1 $d1 $h1) (ln $c2 $v2 $d2 $h2) $n $L
+  ↪ elim (ln $c1 (chg $j $q $v1) $d1 $h1) (ln $c2 (chg $j $q $v2) $d2 $h2)
+         $n (chgL $j $q $L);
 
 // Fourier-Motzkin elimination
 
-// The monomials occurring in L, as the terms of a normal form
-symbol absP : Poly → Poly;
-rule absP pnil ↪ pnil
-with absP (pcons $k $m $p) ↪ pcons (abs $k) $m (absP $p);
-symbol cols : 𝕃 line → Poly;
-rule cols □ ↪ pnil
-with cols (ln $p _ ⸬ $L) ↪ addP (absP (lin $p)) (cols $L);
+// Numbers of lines where each column is positive, resp. negative
+inductive Count : TYPE ≔
+| ct : ℤ → ℤ → Count;
+symbol count : Set;
+rule τ count ↪ Count;
 
-// cost m L i j: number of combinations for the elimination of m
-symbol cost : 𝕃 Nat.nat → 𝕃 line → ℤ → ℤ → ℤ;
-symbol cost1 : ℤ → 𝕃 Nat.nat → 𝕃 line → ℤ → ℤ → ℤ;
-rule cost _ □ $i $j ↪ $i * $j
-with cost $m (ln $p _ ⸬ $L) $i $j ↪ cost1 (coef $m $p) $m $L $i $j
-with cost1 Z0 $m $L $i $j ↪ cost $m $L $i $j
-with cost1 (Zpos _) $m $L $i $j ↪ cost $m $L ($i + Zpos H) $j
-with cost1 (Zneg _) $m $L $i $j ↪ cost $m $L $i ($j + Zpos H);
+symbol incr_ct : 𝕃 int → 𝕃 count → 𝕃 count;
+rule incr_ct □ _ ↪ □
+with incr_ct (Z0 ⸬ $v) □ ↪ ct Z0 Z0 ⸬ incr_ct $v □
+with incr_ct (Zpos _ ⸬ $v) □ ↪ ct (Zpos H) Z0 ⸬ incr_ct $v □
+with incr_ct (Zneg _ ⸬ $v) □ ↪ ct Z0 (Zpos H) ⸬ incr_ct $v □
+with incr_ct (Z0 ⸬ $v) ($n ⸬ $C) ↪ $n ⸬ incr_ct $v $C
+with incr_ct (Zpos _ ⸬ $v) (ct $p $n ⸬ $C)
+  ↪ ct ($p + Zpos H) $n ⸬ incr_ct $v $C
+with incr_ct (Zneg _ ⸬ $v) (ct $p $n ⸬ $C)
+  ↪ ct $p ($n + Zpos H) ⸬ incr_ct $v $C;
 
-// Monomial of minimal cost
-symbol best : Poly → 𝕃 line → Mono;
-symbol best1 : Mono → Mono → Mono;
-rule best (pcons _ $m pnil) $L ↪ mn (cost $m $L Z0 Z0) $m
-with best (pcons _ $m (pcons $k $n $p)) $L
-  ↪ best1 (mn (cost $m $L Z0 Z0) $m) (best (pcons $k $n $p) $L)
-with best1 (mn $i $m) (mn $j $n)
-  ↪ if (isLe ($i ≐ $j)) [mono_] (mn $i $m) (mn $j $n);
+symbol counts : 𝕃 line → 𝕃 count → 𝕃 count;
+rule counts □ $C ↪ $C
+with counts (ln _ $v _ _ ⸬ $L) $C ↪ counts $L (incr_ct $v $C);
 
-// A line with the absolute value of the coefficient of the variable to
-// eliminate
+// Numbers of combinations: p * n, or 0 for a column that does not occur
+// (see pivot), 1 being added to the other ones
+symbol costs : 𝕃 count → 𝕃 int;
+rule costs □ ↪ □
+with costs (ct Z0 Z0 ⸬ $C) ↪ Z0 ⸬ costs $C
+with costs (ct Z0 (Zpos _) ⸬ $C) ↪ Zpos H ⸬ costs $C
+with costs (ct (Zpos _) Z0 ⸬ $C) ↪ Zpos H ⸬ costs $C
+with costs (ct (Zpos $p) (Zpos $n) ⸬ $C)
+  ↪ (Zpos $p * Zpos $n + Zpos H) ⸬ costs $C;
+
+// A line without the column to eliminate, and the absolute value of the
+// coefficient of this column
 inductive CLine : TYPE ≔
 | cl : ℙ → Line → CLine;
 symbol cline : Set;
 rule τ cline ↪ CLine;
 
-// Combination of two lines where the variable has opposite signs
+// Combination of two lines where the column has opposite signs
 symbol toPos : ℤ → ℙ;
 rule toPos Z0 ↪ H
 with toPos (Zneg _) ↪ H
 with toPos (Zpos $p) ↪ $p;
 symbol comb_opp : ℤ → ℙ → Line → ℙ → Line → Line;
-rule comb_opp (Zpos $g) $a $l1 $b $l2
-  ↪ comb (toPos (quo (pdiv $b $g))) $l1 (toPos (quo (pdiv $a $g))) $l2;
+rule comb_opp Z0 $a $l1 $b $l2 ↪ comb $b $l1 $a $l2
+with comb_opp (Zneg _) $a $l1 $b $l2 ↪ comb $b $l1 $a $l2
+with comb_opp (Zpos H) $a $l1 $b $l2 ↪ comb $b $l1 $a $l2
+with comb_opp (Zpos (O $g)) $a $l1 $b $l2
+  ↪ comb (toPos (quo (pdiv $b (O $g)))) $l1 (toPos (quo (pdiv $a (O $g)))) $l2
+with comb_opp (Zpos (I $g)) $a $l1 $b $l2
+  ↪ comb (toPos (quo (pdiv $b (I $g)))) $l1 (toPos (quo (pdiv $a (I $g)))) $l2;
 
-symbol comb1 : ℙ → Line → 𝕃 cline → 𝕃 line → 𝕃 line;
-rule comb1 _ _ □ $L ↪ $L
-with comb1 $a $l (cl $b $l' ⸬ $N) $L
-  ↪ comb_opp (gcd (Zpos $a) (Zpos $b)) $a $l $b $l' ⸬ comb1 $a $l $N $L;
-symbol comb_all : 𝕃 cline → 𝕃 cline → 𝕃 line → 𝕃 line;
-rule comb_all □ _ $L ↪ $L
-with comb_all (cl $a $l ⸬ $P) $N $L ↪ comb1 $a $l $N (comb_all $P $N $L);
+// Combinations of a line with those of N, and of the lines of P with those
+// of N, followed by L
+symbol comb1 : Limit → ℙ → Line → 𝕃 cline → 𝕃 line → 𝕃 line;
+symbol comb2 : 𝔹 → Limit → ℙ → Line → ℙ → Line → 𝕃 cline → 𝕃 line → 𝕃 line;
+rule comb1 _ _ _ □ $L ↪ $L
+with comb1 $n $a (ln $c $v $d $h) (cl $b (ln $c' $v' $d' $h') ⸬ $N) $L
+  ↪ comb2 (exceeds $n (union $h $h')) $n $a (ln $c $v $d $h)
+          $b (ln $c' $v' $d' $h') $N $L
+with comb2 true $n $a $l _ _ $N $L ↪ comb1 $n $a $l $N $L
+with comb2 false $n $a $l $b $l' $N $L
+  ↪ comb_opp (gcd (Zpos $a) (Zpos $b)) $a $l $b $l' ⸬ comb1 $n $a $l $N $L;
+symbol comb_all : Limit → 𝕃 cline → 𝕃 cline → 𝕃 line → 𝕃 line;
+rule comb_all _ □ _ $L ↪ $L
+with comb_all $n (cl $a $l ⸬ $P) $N $L
+  ↪ comb1 $n $a $l $N (comb_all $n $P $N $L);
 
-// split m L P N Z: P (resp. N, Z) are the lines where the coefficient of m
-// is positive (resp. negative, null)
-symbol split : 𝕃 Nat.nat → 𝕃 line → 𝕃 cline → 𝕃 cline → 𝕃 line → Res;
-symbol split1 : ℤ → Line → 𝕃 Nat.nat → 𝕃 line → 𝕃 cline → 𝕃 cline → 𝕃 line → Res;
-symbol fm1 : Mono → 𝕃 line → Res;
-rule split _ □ $P $N $Z ↪ run (comb_all $P $N $Z)
-with split $m (ln $p $c ⸬ $L) $P $N $Z
-  ↪ split1 (coef $m $p) (ln $p $c) $m $L $P $N $Z
-with split1 Z0 $l $m $L $P $N $Z ↪ split $m $L $P $N ($l ⸬ $Z)
-with split1 (Zpos $k) $l $m $L $P $N $Z ↪ split $m $L (cl $k $l ⸬ $P) $N $Z
-with split1 (Zneg $k) $l $m $L $P $N $Z ↪ split $m $L $P (cl $k $l ⸬ $N) $Z;
-rule fm □ ↪ failed
-with fm ($l ⸬ $L) ↪ fm1 (best (cols ($l ⸬ $L)) ($l ⸬ $L)) ($l ⸬ $L)
-with fm1 (mn _ $m) $L ↪ split $m $L □ □ □;
+// split n j L P N Z: P (resp. N, Z) are the lines where the column j is
+// positive (resp. negative, null)
+symbol split : Limit → ℕ → 𝕃 line → 𝕃 cline → 𝕃 cline → 𝕃 line → Res;
+symbol split1 : ℤ → Line → Limit → ℕ → 𝕃 line → 𝕃 cline → 𝕃 cline → 𝕃 line
+  → Res;
+rule split $n _ □ $P $N $Z ↪ scan $n (comb_all $n $P $N $Z) leaf
+with split $n $j (ln $c $v $d $h ⸬ $L) $P $N $Z
+  ↪ split1 (take $v $j) (ln $c (drop $v $j) $d $h) $n $j $L $P $N $Z
+with split1 Z0 $l $n $j $L $P $N $Z ↪ split $n $j $L $P $N ($l ⸬ $Z)
+with split1 (Zpos $k) $l $n $j $L $P $N $Z
+  ↪ split $n $j $L (cl $k $l ⸬ $P) $N $Z
+with split1 (Zneg $k) $l $n $j $L $P $N $Z
+  ↪ split $n $j $L $P (cl $k $l ⸬ $N) $Z;
+
+symbol fm1 : Pivot → Limit → 𝕃 line → Res;
+rule fm _ □ ↪ failed
+with fm $n ($l ⸬ $L)
+  ↪ fm1 (pivot _0 (costs (counts ($l ⸬ $L) □))) $n ($l ⸬ $L)
+with fm1 no_pivot _ _ ↪ failed
+with fm1 (pv _ $j) $n $L ↪ split (incr $n) $j $L □ □ □;
+
+// Initial lines
+
+// Union of the monomials of normal forms, as the monomials of a normal form
+symbol absP : Poly → Poly;
+rule absP pnil ↪ pnil
+with absP (pcons _ $m $p) ↪ pcons (Zpos H) $m (absP $p);
+symbol cols : 𝕃 poly → Poly;
+rule cols □ ↪ pnil
+with cols ($p ⸬ $H) ↪ addP (absP (lin $p)) (cols $H);
+
+// Coefficients in p of the monomials of a normal form, which contains those
+// of p
+symbol vec : Poly → Poly → 𝕃 int;
+symbol vec1 : 𝔹 → ℤ → 𝕃 Nat.nat → Poly → Poly → 𝕃 int;
+rule vec _ pnil ↪ □
+with vec pnil (pcons _ _ $q) ↪ Z0 ⸬ vec pnil $q
+with vec (pcons $k $m $p) (pcons _ $n $q)
+  ↪ vec1 (isEq (cmpM $m $n)) $k $m $p $q
+with vec1 true $k _ $p $q ↪ $k ⸬ vec $p $q
+with vec1 false $k $m $p $q ↪ Z0 ⸬ vec (pcons $k $m $p) $q;
+
+// {i}
+symbol single : ℕ → 𝕃 bool;
+rule single _0 ↪ true ⸬ □
+with single ($i +1) ↪ false ⸬ single $i;
+
+symbol lines : Poly → ℕ → 𝕃 poly → 𝕃 line;
+rule lines _ _ □ ↪ □
+with lines $q $i ($p ⸬ $H)
+  ↪ simp (cst $p) (vec (lin $p) $q) (cHyp $i) (single $i)
+    ⸬ lines $q ($i +1) $H;
+
+symbol run : 𝕃 line → Res;
+symbol run1 : Res → 𝕃 line → Res;
+rule run $L ↪ run1 (scan (limit (_0 +1)) $L leaf) $L
+with run1 (found $d) _ ↪ found $d
+with run1 failed $L ↪ scan no_limit $L leaf;
+
+symbol solve_sys (H : 𝕃 poly) : Res ≔ run (lines (cols H) _0 H);
 
 /* ------------------------------------------------------------------------
    4. The goals Refute S
@@ -578,42 +779,42 @@ begin
   refine e' (-_same y)
 end;
 
-opaque symbol hyp_le (x y : ℤ) (S : 𝕃 int) :
-  π (x ≤ y) → π (Refute ((x - y) ⸬ S)) → π (Refute S) ≔
+opaque symbol hyp_le (x y : ℤ) :
+  π (x ≤ y) → π (`∀ S : 𝕃 int, Refute ((x - y) ⸬ S) ⇒ Refute S) ≔
 begin
-  assume x y S h; refine refute_cons (x - y) S (le_≤0 x y h)
+  assume x y h S; refine refute_cons (x - y) S (le_≤0 x y h)
 end;
 
-opaque symbol hyp_lt (x y : ℤ) (S : 𝕃 int) :
-  π (x < y) → π (Refute (((x - y) + 1) ⸬ S)) → π (Refute S) ≔
+opaque symbol hyp_lt (x y : ℤ) :
+  π (x < y) → π (`∀ S : 𝕃 int, Refute (((x - y) + 1) ⸬ S) ⇒ Refute S) ≔
 begin
-  assume x y S h; refine refute_cons ((x - y) + 1) S (lt_≤0 x y h)
+  assume x y h S; refine refute_cons ((x - y) + 1) S (lt_≤0 x y h)
 end;
 
-opaque symbol hyp_ge (x y : ℤ) (S : 𝕃 int) :
-  π (x ≥ y) → π (Refute ((y - x) ⸬ S)) → π (Refute S) ≔
+opaque symbol hyp_ge (x y : ℤ) :
+  π (x ≥ y) → π (`∀ S : 𝕃 int, Refute ((y - x) ⸬ S) ⇒ Refute S) ≔
 begin
-  assume x y S h; refine hyp_le y x S (∧ₑ₁ (≥_≤ x y) h)
+  assume x y h; refine hyp_le y x (∧ₑ₁ (≥_≤ x y) h)
 end;
 
-opaque symbol hyp_gt (x y : ℤ) (S : 𝕃 int) :
-  π (x > y) → π (Refute (((y - x) + 1) ⸬ S)) → π (Refute S) ≔
+opaque symbol hyp_gt (x y : ℤ) :
+  π (x > y) → π (`∀ S : 𝕃 int, Refute (((y - x) + 1) ⸬ S) ⇒ Refute S) ≔
 begin
-  assume x y S h; refine hyp_lt y x S (∧ₑ₂ (<_> y x) h)
+  assume x y h; refine hyp_lt y x (∧ₑ₂ (<_> y x) h)
 end;
 
-opaque symbol hyp_eq (x y : ℤ) (S : 𝕃 int) :
-  π (x = y) → π (Refute ((x - y) ⸬ (y - x) ⸬ S)) → π (Refute S) ≔
+opaque symbol hyp_eq (x y : ℤ) :
+  π (x = y) → π (`∀ S : 𝕃 int, Refute ((x - y) ⸬ (y - x) ⸬ S) ⇒ Refute S) ≔
 begin
-  assume x y S h h';
-  refine hyp_le y x S (=_≤ y x (eq_sym h)) _;
-  refine hyp_le x y ((y - x) ⸬ S) (=_≤ x y h) h'
+  assume x y h S h';
+  refine hyp_le y x (=_≤ y x (eq_sym h)) S _;
+  refine hyp_le x y (=_≤ x y h) ((y - x) ⸬ S) h'
 end;
 
 // A false comparison of constants reduces to ⊥
-opaque symbol hyp_⊥ (S : 𝕃 int) : π ⊥ → π (Refute (1 ⸬ S)) → π (Refute S) ≔
+opaque symbol hyp_⊥ : π ⊥ → π (`∀ S : 𝕃 int, Refute (1 ⸬ S) ⇒ Refute S) ≔
 begin
-  assume S h; refine refute_cons 1 S (⊥ₑ h)
+  assume h S; refine refute_cons 1 S (⊥ₑ h)
 end;
 
 opaque symbol ¬<_≥ (x y : ℤ) : π (¬ (x < y)) → π (x ≥ y) ≔
@@ -747,17 +948,13 @@ symbol reifyL : 𝕃 int → 𝕃 int → 𝕃 absZ;
 rule reifyL _ □ ↪ □
 with reifyL $E ($e ⸬ $S) ↪ RingZ.⇑ $E $e ⸬ reifyL $E $S;
 
-symbol lines : ℕ → 𝕃 absZ → 𝕃 line;
-rule lines _ □ ↪ □
-with lines $i ($e ⸬ $A) ↪ simp (ln (norm $e) (cHyp $i)) ⸬ lines ($i +1) $A;
-
 symbol #refute_res : 𝕃 int → 𝕃 absZ → Res → Tactic;
 rule #refute_res _ _ failed ↪ #fail
 with #refute_res $E $A (found $c)
   ↪ #with_cert $c (λ c, #apply [prop] (refute_cert $E $A c) & #apply [prop] ⊤ᵢ);
 
 symbol #refute_abs (E : 𝕃 int) (A : 𝕃 absZ) : Tactic ≔
-  #refute_res E A (run (lines _0 A));
+  #refute_res E A (solve_sys (normL A));
 symbol #refute_env (S E : 𝕃 int) : Tactic ≔ #refute_abs E (reifyL E S);
 
 symbol #refute_goal : Prop → Tactic;
@@ -765,10 +962,9 @@ rule #refute_goal ((@= (list int) $S _) ∧ _) ↪ #refute_env $S (envL $S □);
 
 symbol #refute ≔ #with_goal #refute_goal;
 
-// Hypotheses: #add h adds the constraint(s) of h to the goal Refute S
-
-symbol #add_to : (𝕃 int → Tactic) → Prop → Tactic;
-rule #add_to $t ((@= (list int) $S _) ∧ _) ↪ $t $S;
+// Hypotheses: #add h adds the constraint(s) of h to the goal Refute S. The
+// list S is found by unification: giving it would make it be typed again for
+// each hypothesis.
 
 /* The statement p of a hypothesis is inferred from its type π p. If p is
    q ⇒ ⊥ then π p reduces to the product π q → π ⊥, for which the unification
@@ -785,25 +981,25 @@ unif_rule π $p ≡ τ $a ↪ [$a ≡ prf $p];
 
 sequential symbol #add_prop : Π p : Prop, π p → Tactic;
 rule #add_prop ⊥ $h
-  ↪ #with_goal (#add_to (λ S, #apply [prop] (hyp_⊥ S $h)))
+  ↪ #apply [prop] (hyp_⊥ $h)
 with #add_prop (istrue (isLe ($x ≐ $y))) $h
-  ↪ #with_goal (#add_to (λ S, #apply [prop] (hyp_le $x $y S $h)))
+  ↪ #apply [prop] (hyp_le $x $y $h)
 with #add_prop (istrue (isLt ($x ≐ $y))) $h
-  ↪ #with_goal (#add_to (λ S, #apply [prop] (hyp_lt $x $y S $h)))
+  ↪ #apply [prop] (hyp_lt $x $y $h)
 with #add_prop (istrue (isGe ($x ≐ $y))) $h
-  ↪ #with_goal (#add_to (λ S, #apply [prop] (hyp_ge $x $y S $h)))
+  ↪ #apply [prop] (hyp_ge $x $y $h)
 with #add_prop (istrue (isGt ($x ≐ $y))) $h
-  ↪ #with_goal (#add_to (λ S, #apply [prop] (hyp_gt $x $y S $h)))
+  ↪ #apply [prop] (hyp_gt $x $y $h)
 with #add_prop (@= int $x $y) $h
-  ↪ #with_goal (#add_to (λ S, #apply [prop] (hyp_eq $x $y S $h)))
+  ↪ #apply [prop] (hyp_eq $x $y $h)
 with #add_prop (@∀ (prf (istrue (isLe ($x ≐ $y)))) (λ _, ⊥)) $h
-  ↪ #with_goal (#add_to (λ S, #apply [prop] (hyp_gt $x $y S (¬_≤_> $x $y $h))))
+  ↪ #apply [prop] (hyp_gt $x $y (¬_≤_> $x $y $h))
 with #add_prop (@∀ (prf (istrue (isLt ($x ≐ $y)))) (λ _, ⊥)) $h
-  ↪ #with_goal (#add_to (λ S, #apply [prop] (hyp_ge $x $y S (¬<_≥ $x $y $h))))
+  ↪ #apply [prop] (hyp_ge $x $y (¬<_≥ $x $y $h))
 with #add_prop (@∀ (prf (istrue (isGe ($x ≐ $y)))) (λ _, ⊥)) $h
-  ↪ #with_goal (#add_to (λ S, #apply [prop] (hyp_lt $x $y S (¬_≥_< $x $y $h))))
+  ↪ #apply [prop] (hyp_lt $x $y (¬_≥_< $x $y $h))
 with #add_prop (@∀ (prf (istrue (isGt ($x ≐ $y)))) (λ _, ⊥)) $h
-  ↪ #with_goal (#add_to (λ S, #apply [prop] (hyp_le $x $y S (¬>_≤ $x $y $h))));
+  ↪ #apply [prop] (hyp_le $x $y (¬>_≤ $x $y $h));
 
 symbol #add : Π [l] [a : U l], η a → Tactic;
 rule @#add prop $p $h ↪ #add_prop $p $h;
